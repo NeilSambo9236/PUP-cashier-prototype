@@ -1,0 +1,258 @@
+
+<script>
+
+const form = document.getElementById('transactionForm');
+const button = document.getElementById('submitButton');
+const message = document.getElementById('message');
+const transactionBody = document.getElementById('transactionBody');
+
+
+// Get today's date using local time.
+function getToday() {
+
+  const today = new Date();
+
+  return new Date(
+    today.getTime() - today.getTimezoneOffset() * 60000
+  ).toISOString().split('T')[0];
+
+}
+
+
+// Create a transaction row.
+function createRow(focusInput = true) {
+
+  const row = document.createElement('tr');
+
+  // Automatic date cell.
+  const dateCell = document.createElement('td');
+
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.className = 'date-input';
+  dateInput.value = getToday();
+  dateInput.readOnly = true;
+
+  dateCell.appendChild(dateInput);
+
+
+  // Name cell.
+  const nameCell = document.createElement('td');
+
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.className = 'name-input';
+  nameInput.placeholder = 'Enter name';
+  nameInput.maxLength = 100;
+  nameInput.autocomplete = 'off';
+
+  nameCell.appendChild(nameInput);
+
+
+  // Amount cell.
+  const amountCell = document.createElement('td');
+
+  const amountInput = document.createElement('input');
+  amountInput.type = 'number';
+  amountInput.className = 'amount-input';
+  amountInput.min = '0.01';
+  amountInput.step = '0.01';
+  amountInput.placeholder = '0.00';
+
+  amountCell.appendChild(amountInput);
+
+
+  // Assemble the row.
+  row.appendChild(dateCell);
+  row.appendChild(nameCell);
+  row.appendChild(amountCell);
+
+  transactionBody.appendChild(row);
+
+
+  // Connect keyboard behavior to editable cells.
+  [nameInput, amountInput].forEach(function(input) {
+
+    input.addEventListener('keydown', function(event) {
+
+      const rows = Array.from(transactionBody.rows);
+      const currentRowIndex = rows.indexOf(row);
+      const currentInputs = [nameInput, amountInput];
+      const currentColumnIndex = currentInputs.indexOf(input);
+
+      // Right Arrow: move from Name to Amount.
+      if (event.key === 'ArrowRight' && currentColumnIndex === 0) {
+
+        if (input.selectionStart === input.value.length) {
+          event.preventDefault();
+          amountInput.focus();
+        }
+
+      }
+
+
+      // Left Arrow: move from Amount to Name.
+      if (event.key === 'ArrowLeft' && currentColumnIndex === 1) {
+
+        event.preventDefault();
+        nameInput.focus();
+
+      }
+
+
+      // Down Arrow: move to the next row or create one.
+      if (event.key === 'ArrowDown') {
+
+        event.preventDefault();
+
+        const nextRow = rows[currentRowIndex + 1];
+
+        if (nextRow) {
+
+          nextRow.querySelector('.name-input').focus();
+
+        } else {
+
+          createRow(true);
+
+        }
+
+      }
+
+
+      // Up Arrow: delete the current row, except the first row.
+      if (event.key === 'ArrowUp') {
+
+        event.preventDefault();
+
+        if (currentRowIndex > 0) {
+
+          const previousRow = rows[currentRowIndex - 1];
+
+          // Remove the current row.
+          row.remove();
+
+          // Focus the corresponding column in the previous row.
+          if (currentColumnIndex === 1) {
+            previousRow.querySelector('.amount-input').focus();
+          } else {
+            previousRow.querySelector('.name-input').focus();
+          }
+
+        }
+
+      }
+
+    });
+
+  });
+
+
+  // Automatically focus the Name field in a newly created row.
+  if (focusInput) {
+    nameInput.focus();
+  }
+
+}
+
+
+// Start with exactly one transaction row.
+createRow(true);
+
+
+// Clear the table and restore one initial row on reset.
+form.addEventListener('reset', function() {
+
+  message.textContent = '';
+
+  // Wait for the form's reset event to complete.
+  setTimeout(function() {
+
+    transactionBody.innerHTML = '';
+
+    createRow(true);
+
+  }, 0);
+
+});
+
+
+// Submit all transaction rows.
+form.addEventListener('submit', function(event) {
+
+  event.preventDefault();
+
+  const rows = Array.from(transactionBody.rows);
+
+  // Collect the transaction data.
+  const transactions = rows.map(function(row) {
+
+    return {
+      date: row.querySelector('.date-input').value,
+      name: row.querySelector('.name-input').value.trim(),
+      amount: row.querySelector('.amount-input').value
+    };
+
+  });
+
+
+  // Validate every row.
+  const invalidTransaction = transactions.some(function(transaction) {
+
+    return (
+      !transaction.date ||
+      !transaction.name ||
+      !Number.isFinite(Number(transaction.amount)) ||
+      Number(transaction.amount) <= 0
+    );
+
+  });
+
+
+  if (invalidTransaction) {
+
+    message.style.color = '#d93025';
+    message.textContent = 'Please complete and validate all transaction rows.';
+
+    return;
+
+  }
+
+
+  // Prevent duplicate submissions.
+  button.disabled = true;
+  button.textContent = 'Saving...';
+  message.textContent = '';
+
+
+  // Send the entire table to Google Apps Script.
+  google.script.run
+
+    .withSuccessHandler(function(result) {
+
+      message.style.color = '#188038';
+      message.textContent = result;
+
+      // Restore the original one-row table.
+      form.reset();
+
+      button.disabled = false;
+      button.textContent = 'Save transactions';
+
+    })
+
+    .withFailureHandler(function(error) {
+
+      message.style.color = '#d93025';
+      message.textContent = error.message || 'Something went wrong.';
+
+      button.disabled = false;
+      button.textContent = 'Save transactions';
+
+    })
+
+    .saveTransactions(transactions);
+
+});
+
+</script>
